@@ -54,12 +54,22 @@ function upsertRows(sheet, headers, rows) {
   });
 
   if (added.length) {
-    var start = sheet.getLastRow() + 1;
+    var start = lastRowInUse_(sheet, headers) + 1;
     var missing = start + added.length - 1 - sheet.getMaxRows();
     if (missing > 0) sheet.insertRowsAfter(sheet.getMaxRows(), missing);
     writeRows_(sheet, segments, start, added);
   }
   return { added: added.length, updated: byKey.size - added.length };
+}
+
+// The last row with anything in our columns. The owner's own columns (checkboxes, formulas) may run further down.
+function lastRowInUse_(sheet, headers) {
+  var values = sheet.getRange(1, 1, sheet.getLastRow(), sheet.getLastColumn()).getValues();
+  for (var r = values.length - 1; r > 0; r--) {
+    var used = values[r].some(function (value, c) { return value !== '' && headers.indexOf(values[0][c]) >= 0; });
+    if (used) return r + 1;
+  }
+  return 1;
 }
 
 // Rows as objects keyed by header. rowNumber is not listed when the object is copied or compared.
@@ -116,9 +126,14 @@ function columnSegments_(sheet, headers) {
     throw new Error('The ' + sheet.getName() + ' tab is missing these columns: ' + missing.join(', ') +
       '. Rename them back and update again.');
   }
+  var repeated = ours.filter(function (header) { return found.indexOf(header) !== found.lastIndexOf(header); });
+  if (repeated.length) {
+    throw new Error('The ' + sheet.getName() + ' tab has more than one column named: ' + repeated.join(', ') +
+      '. Rename your own column and update again.');
+  }
   var segments = [];
   found.forEach(function (header, i) {
-    if (ours.indexOf(header) < 0 || found.indexOf(header) !== i) return;
+    if (ours.indexOf(header) < 0) return;
     var last = segments[segments.length - 1];
     if (last && last.column + last.headers.length === i + 1) last.headers.push(header);
     else segments.push({ column: i + 1, headers: [header] });

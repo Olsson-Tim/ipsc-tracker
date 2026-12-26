@@ -7,7 +7,7 @@ var STAGE_HEADERS = [
 ];
 var MATCH_HEADERS = [
   'Date', 'Match', 'Level', 'Division', 'Power factor', 'Place', 'Match %',
-  'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Notes', 'Key',
+  'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Check', 'Notes', 'Key',
 ];
 var SPLIT_HEADERS = ['Lost: C/D', 'Lost: penalties', 'Lost: speed'];
 var TREND_COLUMNS = ['Stage %', 'C/D %', 'Penalties %', 'Speed %'];
@@ -34,7 +34,7 @@ function stageRow(entry) {
     'Misses': blank_(me.m),
     'No-shoots': blank_(me.ns),
     'Procedurals': blank_(me.proc),
-    'Stage %': typeof me.stagePoints === 'number' ? (me.stagePoints / entry.maxPoints) * 100 : '',
+    'Stage %': typeof me.stagePoints === 'number' && entry.maxPoints > 0 ? (me.stagePoints / entry.maxPoints) * 100 : '',
     'Lost': blank_(split.lost),
     'Lost: C/D': blank_(split.lostHits),
     'Lost: penalties': blank_(split.lostPenalties),
@@ -61,7 +61,23 @@ function matchRow(match) {
     var known = stages.filter(function (s) { return s[header] !== ''; });
     row[header] = known.length ? sum_(known, header) : '';
   });
+  row.Check = matchCheck_(stages);
   return row;
+}
+
+// Says why a match's split may not add up to its total, or that a stage disagrees with the official result.
+function matchCheck_(stages) {
+  var flagged = stages.filter(function (s) { return s.Check !== '' && s['Max points'] > 0; });
+  var unsplit = flagged.filter(function (s) { return s['Lost: speed'] === ''; });
+  var others = flagged.length - unsplit.length;
+  var notes = [];
+  if (unsplit.length) {
+    var points = sum_(unsplit.filter(function (s) { return s.Lost !== ''; }), 'Lost');
+    notes.push(unsplit.length + ' of ' + stages.length + ' stages ' + (unsplit.length === 1 ? 'is' : 'are') +
+      ' not in the split (' + points.toFixed(1) + ' points).');
+  }
+  if (others) notes.push(others + ' of ' + stages.length + ' stages ' + (others === 1 ? 'needs' : 'need') + ' checking.');
+  return notes.length ? notes.concat('See Check in the Stages tab.').join(' ') : '';
 }
 
 function trendRows(stageRows) {

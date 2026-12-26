@@ -17,7 +17,7 @@ function courseLength(rounds) {
 function splitStage(entry) {
   var me = entry.me;
   var division = entry.divisionBest;
-  var wonDivision = Boolean(division) && me.time > 0 && me.points / me.time >= division.hf - HF_TOLERANCE;
+  var wonDivision = !entry.special && Boolean(division) && me.time > 0 && me.points / me.time >= division.hf - HF_TOLERANCE;
   var best = wonDivision ? entry.overallBest : division;
   var result = {
     comparedWith: wonDivision ? 'overall' : 'division',
@@ -31,7 +31,11 @@ function splitStage(entry) {
   };
 
   result.flag = reasonForNoSplit_(entry, best, wonDivision);
-  if (result.flag) return result;
+  if (result.flag) {
+    // The official stage points are against the division, so they can't be used when comparing with overall.
+    if (wonDivision) result.lost = best && best.hf > 0 ? Math.max(0, entry.maxPoints * (1 - me.points / me.time / best.hf)) : null;
+    return result;
+  }
 
   result.flag = officialMismatch_(entry, wonDivision);
 
@@ -52,6 +56,7 @@ function splitStage(entry) {
 
 function reasonForNoSplit_(entry, best, wonDivision) {
   var me = entry.me;
+  if (!(entry.maxPoints > 0)) return 'No points available on this stage';
   if (entry.special) return SPECIAL_FLAGS[entry.special] || 'Special result: official result only';
   if (!(me.points > 0) || !(me.time > 0)) return SPECIAL_FLAGS.ZEROED;
   if (!best || !(best.hf > 0)) return wonDivision ? 'No overall result to compare with' : 'No division result to compare with';
@@ -65,6 +70,7 @@ function reasonForNoSplit_(entry, best, wonDivision) {
 
 function officialMismatch_(entry, wonDivision) {
   var me = entry.me;
+  if (!Number.isFinite(me.hf) || !Number.isFinite(me.stagePoints)) return 'Official result missing: not checked';
   var hf = me.points / me.time;
   if (Math.abs(hf - me.hf) > HF_TOLERANCE) return 'Hit factor mismatch: calculated ' + hf.toFixed(4);
   var stagePoints = wonDivision ? entry.maxPoints : (entry.maxPoints * hf) / entry.divisionBest.hf;

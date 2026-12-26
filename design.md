@@ -15,16 +15,17 @@ It has failed if the numbers disagree with the official results, or an update wi
 
 ## Tabs
 **Stages** (main view), one row per stage:
-date, match, stage, course (short <=12 / medium <=24 / long), rounds, max points,
+date, match, division, stage, course (short <=12 / medium <=24 / long), rounds, max points,
 my time, winner's time, **my hit factor, winner's hit factor**, points,
 A, C, D, misses, no-shoots, procedurals, stage %, match points lost,
-lost to C/D, lost to penalties, lost to speed, compared with (division/overall), notes.
+lost to C/D, lost to penalties, lost to speed, compared with (division/overall), check, notes.
 
 **Matches**, one row per match and division entered:
-date, match, level, division, power factor, placement, match %, total lost and its split, notes.
+date, match, level, division, power factor, placement, match %, total lost and its split, check, notes.
 
 **Trends**: stage % and the loss split per match over time, and by course length.
 Uses stage %, not average hit factor: hit factors are not comparable between different stages.
+Losses are shown as % of the points available, so match size does not matter.
 
 ## Calculation rules
 - Compare with the stage winner in the owner's division. If the owner won the stage in the division,
