@@ -1,0 +1,118 @@
+// Turns results into rows keyed by column header, and rows into trends.
+
+var STAGE_HEADERS = [
+  'Date', 'Match', 'Division', 'Stage', 'Course', 'Rounds', 'Max points', 'My time', "Winner's time",
+  'My hit factor', "Winner's hit factor", 'Points', 'A', 'C', 'D', 'Misses', 'No-shoots', 'Procedurals',
+  'Stage %', 'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Compared with', 'Check', 'Notes', 'Key',
+];
+var MATCH_HEADERS = [
+  'Date', 'Match', 'Level', 'Division', 'Power factor', 'Place', 'Match %',
+  'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Notes', 'Key',
+];
+var SPLIT_HEADERS = ['Lost: C/D', 'Lost: penalties', 'Lost: speed'];
+var TREND_COLUMNS = ['Stage %', 'C/D %', 'Penalties %', 'Speed %'];
+
+function stageRow(entry) {
+  var me = entry.me;
+  var split = splitStage(entry);
+  return {
+    'Date': toDate_(entry.date),
+    'Match': entry.matchName,
+    'Division': entry.division,
+    'Stage': entry.stageNumber + '. ' + entry.stageName,
+    'Course': courseLength(entry.rounds),
+    'Rounds': entry.rounds,
+    'Max points': entry.maxPoints,
+    'My time': blank_(me.time),
+    "Winner's time": blank_(split.bestTime),
+    'My hit factor': blank_(me.hf),
+    "Winner's hit factor": blank_(split.bestHf),
+    'Points': blank_(me.points),
+    'A': blank_(me.a),
+    'C': blank_(me.c),
+    'D': blank_(me.d),
+    'Misses': blank_(me.m),
+    'No-shoots': blank_(me.ns),
+    'Procedurals': blank_(me.proc),
+    'Stage %': typeof me.stagePoints === 'number' ? (me.stagePoints / entry.maxPoints) * 100 : '',
+    'Lost': blank_(split.lost),
+    'Lost: C/D': blank_(split.lostHits),
+    'Lost: penalties': blank_(split.lostPenalties),
+    'Lost: speed': blank_(split.lostSpeed),
+    'Compared with': split.comparedWith,
+    'Check': split.flag,
+    'Key': entry.competitorId + ':' + entry.stageId,
+  };
+}
+
+function matchRow(match) {
+  var stages = match.stages.map(stageRow);
+  var row = {
+    'Date': toDate_(match.date),
+    'Match': match.name,
+    'Level': blank_(match.level),
+    'Division': match.division,
+    'Power factor': match.powerFactor,
+    'Place': blank_(match.place),
+    'Match %': blank_(match.matchPct),
+    'Key': match.competitorId + ':' + match.matchId,
+  };
+  ['Lost'].concat(SPLIT_HEADERS).forEach(function (header) {
+    var known = stages.filter(function (s) { return s[header] !== ''; });
+    row[header] = known.length ? sum_(known, header) : '';
+  });
+  return row;
+}
+
+function trendRows(stageRows) {
+  var matches = groupBy_(stageRows, function (r) {
+    // The competitor id separates two entries in the same match.
+    return [Number(r.Date), r.Match, String(r.Key).split(':')[0]].join('|');
+  }).sort(function (x, y) { return x[0].Date - y[0].Date; });
+  var courses = ['short', 'medium', 'long'].map(function (course) {
+    return stageRows.filter(function (r) { return r.Course === course; });
+  }).filter(function (rows) { return rows.length; });
+
+  return {
+    byMatch: [['Date', 'Match'].concat(TREND_COLUMNS)].concat(matches.map(function (rows) {
+      return [rows[0].Date, rows[0].Match + ' (' + rows[0].Division + ')'].concat(trendValues_(rows));
+    })),
+    byCourse: [['Course', 'Stages'].concat(TREND_COLUMNS)].concat(courses.map(function (rows) {
+      return [rows[0].Course, rows.length].concat(trendValues_(rows));
+    })),
+  };
+}
+
+// Stage % and each kind of loss, as a share of the points available.
+function trendValues_(rows) {
+  var scored = rows.filter(function (r) { return r['Stage %'] !== ''; });
+  var earned = scored.reduce(function (total, r) { return total + (r['Stage %'] / 100) * r['Max points']; }, 0);
+  var split = rows.filter(function (r) { return r['Lost: speed'] !== ''; });
+  return [scored.length ? (earned / sum_(scored, 'Max points')) * 100 : ''].concat(SPLIT_HEADERS.map(function (header) {
+    return split.length ? (sum_(split, header) / sum_(split, 'Max points')) * 100 : '';
+  }));
+}
+
+function groupBy_(rows, keyOf) {
+  var groups = new Map();
+  rows.forEach(function (row) {
+    var key = keyOf(row);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  return Array.from(groups.values());
+}
+
+function sum_(rows, header) {
+  return rows.reduce(function (total, row) { return total + row[header]; }, 0);
+}
+
+function blank_(value) {
+  return value === null || value === undefined ? '' : value;
+}
+
+// Noon keeps the calendar date right if the script and the Sheet use different time zones.
+function toDate_(isoDate) {
+  var parts = isoDate.slice(0, 10).split('-').map(Number);
+  return new Date(parts[0], parts[1] - 1, parts[2], 12);
+}
