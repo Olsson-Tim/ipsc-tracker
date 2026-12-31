@@ -15,7 +15,7 @@ One row per stage. An example with made-up numbers:
 The Sheet has four tabs:
 
 - **Focus**: your biggest loss right now, your latest 5 matches against the 5 before, and your 10 most expensive stages.
-- **Stages**: hits, A-hit %, times, how much slower you were than the winner, hit factors and the split for every stage, with a column for your own notes.
+- **Stages**: hits, A-hit %, times, how much slower you were than the winner, hit factors, the split and your biggest loss for every stage, with a column for your own notes.
 - **Matches**: placement, match % and total losses for each match.
 - **Trends**: how your losses change over time, by division, and on short, medium and long courses.
 
@@ -55,9 +55,12 @@ Points are converted to match points, so losses can be compared between stages. 
 
 ## Good to know
 
-- Sort, filter, add your own columns and write in **Notes** freely. Updates leave them alone. Do not rename the other columns.
+- Filter, add your own columns and write in **Notes** freely. Your notes and columns stay with their row. Do not rename the other columns.
+- Every update sorts **Stages** and **Matches** with the newest match first.
+- In **Stages**, the filters in the top row pick a division, course length or biggest loss. Click **+** above the columns to show rounds, times and hit counts.
+- Losses are shaded by their share of the points available, so big and small stages can be compared.
 - **Focus** and **Trends** are rebuilt at every update, so do not keep your own notes or charts there.
-- The filter, column widths and colours are set up once. Change them as you like. Delete the **Focus** tab and update to get any missing ones back.
+- The filters, column widths, folded columns and colours are set up once. Change them as you like. Delete the **Focus** tab and update to get any missing ones back.
 - Finished matches are downloaded once. Matches from the last 14 days are checked again, in case scores were corrected.
 - If a match only shows results to participants, you see the winner's hit factor but not the time.
 - Disqualifications, zeroed stages and special penalties show the official result without a split.

@@ -62,6 +62,8 @@ function updateMatches_(deps) {
       }
     }
   }
+  sortNewestFirst(stages, STAGE_HEADERS);
+  sortNewestFirst(matches, MATCH_HEADERS);
   var allStages = readRows(stages, STAGE_HEADERS);
   if (allStages.length) {
     writeTrends(deps.spreadsheet, trendRows(allStages));

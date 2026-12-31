@@ -22,25 +22,24 @@ var NUMBER_FORMATS = {
   'Misses per 100 shots': '0.0',
   'Stages without penalties %': '0',
 };
-var DEFAULT_WIDTH = 100;
-var COLUMN_WIDTHS = { 'Match': 230, 'Stage': 200, 'Division': 150, 'Check': 230, 'Notes': 230 };
 
 function ensureTabs(spreadsheet) {
-  ensureTable_(spreadsheet, 'Stages', STAGE_HEADERS);
-  ensureTable_(spreadsheet, 'Matches', MATCH_HEADERS);
-  if (!spreadsheet.getSheetByName('Focus')) {
-    // No Focus tab means this is the first update with this version. Later the look is the owner's to change.
-    styleTable_(spreadsheet.getSheetByName('Stages'));
-    styleTable_(spreadsheet.getSheetByName('Matches'));
-    spreadsheet.insertSheet('Focus', 0);
-  }
+  ensureTable_(spreadsheet, 'Stages', STAGE_HEADERS, ['Slower %', 'A-hit %', 'Biggest loss'], derivedValues_);
+  var stages = countedRows_(readRows(spreadsheet.getSheetByName('Stages'), STAGE_HEADERS));
+  ensureTable_(spreadsheet, 'Matches', MATCH_HEADERS, ['Max points'], function (match) {
+    var competitor = String(match.Key).split(':')[0] + ':';
+    var own = stages.filter(function (stage) { return String(stage.Key).indexOf(competitor) === 0; });
+    return { 'Max points': own.length ? sum_(own, 'Max points') : '' };
+  });
+  setUpLook_(spreadsheet);
   if (!spreadsheet.getSheetByName('Trends')) spreadsheet.insertSheet('Trends');
 }
 
-function ensureTable_(spreadsheet, name, headers) {
+// newer: columns added after the first version. derive(row) works out their values from what the Sheet already has.
+function ensureTable_(spreadsheet, name, headers, newer, derive) {
   var sheet = spreadsheet.getSheetByName(name) || spreadsheet.insertSheet(name);
   if (sheet.getLastRow() > 0) {
-    upgradeTable_(sheet, headers);
+    upgradeTable_(sheet, headers, newer, derive);
     return;
   }
   var missing = headers.length - sheet.getMaxColumns();
@@ -51,58 +50,30 @@ function ensureTable_(spreadsheet, name, headers) {
 }
 
 // Adds columns that are new since the Sheet was made, next to their neighbours, and fills them in.
-function upgradeTable_(sheet, headers) {
-  var derived = headers.filter(function (header) { return DERIVED_HEADERS.indexOf(header) >= 0; });
-  if (!derived.length) return;
-  columnSegments_(sheet, headers.filter(function (header) { return derived.indexOf(header) < 0; }));
+function upgradeTable_(sheet, headers, newer, derive) {
+  columnSegments_(sheet, headers.filter(function (header) { return newer.indexOf(header) < 0; }));
 
-  derived.forEach(function (header) {
-    var found = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  newer.forEach(function (header) {
+    var found = titles_(sheet);
     if (found.indexOf(header) >= 0) return;
     var neighbour = found.indexOf(headers[headers.indexOf(header) - 1]) + 1;
     sheet.insertColumnAfter(neighbour);
     sheet.getRange(1, neighbour + 1).setValues([[header]]).setFontWeight('bold');
   });
 
-  var titles = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var titles = titles_(sheet);
   var rows = readRows(sheet, headers);
-  derived.forEach(function (header) {
-    var empty = rows.filter(function (row) { return row[header] === '' && derivedValues_(row)[header] !== ''; });
+  newer.forEach(function (header) {
+    var empty = rows.filter(function (row) { return row[header] === '' && derive(row)[header] !== ''; });
     // Rows next to each other are written together, which is much faster.
     for (var i = 0, start = 0; i < empty.length; i++) {
       if (i + 1 < empty.length && empty[i + 1].rowNumber === empty[i].rowNumber + 1) continue;
       var run = empty.slice(start, i + 1);
       sheet.getRange(run[0].rowNumber, titles.indexOf(header) + 1, run.length, 1)
         .setNumberFormats(run.map(function () { return [formatFor_(header)]; }))
-        .setValues(run.map(function (row) { return [derivedValues_(row)[header]]; }));
+        .setValues(run.map(function (row) { return [cellValue_(derive(row)[header])]; }));
       start = i + 1;
     }
-  });
-}
-
-// Only looks, so a problem here must never stop an update.
-function styleTable_(sheet) {
-  try {
-    var titles = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-    widenColumns_(sheet, titles);
-    if (!sheet.getFilter()) sheet.getRange(1, 1, sheet.getMaxRows(), titles.length).createFilter();
-    if (!sheet.getConditionalFormatRules().length) {
-      // The deeper the red, the more points lost. The worst 5% share the deepest colour.
-      sheet.setConditionalFormatRules([SpreadsheetApp.newConditionalFormatRule()
-        .setGradientMinpointWithValue('#ffffff', SpreadsheetApp.InterpolationType.NUMBER, '0')
-        .setGradientMaxpointWithValue('#e67c73', SpreadsheetApp.InterpolationType.PERCENTILE, '95')
-        .setRanges(['Lost'].concat(SPLIT_HEADERS).map(function (header) {
-          return sheet.getRange(2, titles.indexOf(header) + 1, sheet.getMaxRows() - 1, 1);
-        })).build()]);
-    }
-  } catch (e) {
-    console.log('Could not set the look of ' + sheet.getName() + ': ' + e.message);
-  }
-}
-
-function widenColumns_(sheet, titles) {
-  titles.forEach(function (title, i) {
-    if (COLUMN_WIDTHS[title] && sheet.getColumnWidth(i + 1) === DEFAULT_WIDTH) sheet.setColumnWidth(i + 1, COLUMN_WIDTHS[title]);
   });
 }
 
@@ -165,7 +136,10 @@ function writeTrends(spreadsheet, trends) {
   writeTable_(sheet, 3, trends.byCourse);
   writeTable_(sheet, divisionTop, trends.byDivision);
   writeTable_(sheet, matchTop, trends.byMatch);
-  widenColumns_(sheet, ['Division', 'Match']);
+  attempt_('style Trends', function () {
+    widenColumns_(sheet, ['Division', 'Match']);
+    sheet.setConditionalFormatRules([percentRule_([sheet.getRange(3, 3, matchTop + trends.byMatch.length - 3, 1)])]);
+  });
   if (trends.byMatch.length < 2) return;
 
   var size = trends.byMatch.length;
@@ -177,7 +151,8 @@ function writeTrends(spreadsheet, trends) {
   sheet.insertChart(sheet.newChart().asLineChart()
     .addRange(column(1, 1)).addRange(column(4, 3))
     .setNumHeaders(1).setPosition(20, 8, 0, 0)
-    .setOption('title', 'Where points were lost, % of points available').build());
+    .setOption('title', 'Where points were lost, % of points available')
+    .setOption('colors', Object.keys(LOSS_COLOURS).map(function (loss) { return LOSS_COLOURS[loss].line; })).build());
 }
 
 function writeFocus(spreadsheet, focus) {
@@ -189,7 +164,22 @@ function writeFocus(spreadsheet, focus) {
   var stagesTop = 4 + focus.compare.length + 1;
   sheet.getRange(stagesTop, 1).setValues([['Your most expensive stages, all matches']]).setFontWeight('bold');
   writeTable_(sheet, stagesTop + 1, focus.stages);
-  widenColumns_(sheet, ['Stage', 'Match']);
+  attempt_('style Focus', function () {
+    widenColumns_(sheet, ['Stage', 'Match']);
+    sheet.getRange(1, 1).setFontSize(14);
+    sheet.getRange(2, 1).setFontColor('#666666');
+    var change = focus.compare.findIndex(function (row) { return row[0] === 'Change'; });
+    focus.verdict.forEach(function (verdict, i) {
+      if (i < 2) return;
+      var cell = sheet.getRange(4 + change, i + 1).setNumberFormats([['+0.0;-0.0;0.0']]);
+      if (verdict) cell.setBackground(VERDICT_COLOURS[verdict]);
+    });
+    var cause = focus.stages[0].indexOf('Biggest loss');
+    focus.stages.forEach(function (row, i) {
+      var colour = LOSS_COLOURS[row[cause]];
+      if (colour) sheet.getRange(stagesTop + 1 + i, cause + 1).setBackground(colour.tint);
+    });
+  });
 }
 
 function writeTable_(sheet, top, table) {
@@ -200,6 +190,10 @@ function writeTable_(sheet, top, table) {
     .setNumberFormats(table.map(function () { return headers.map(formatFor_); }))
     .setValues(table.map(function (row) { return row.map(cellValue_); }));
   sheet.getRange(top, 1, 1, headers.length).setFontWeight('bold');
+  attempt_('style ' + sheet.getName(), function () {
+    sheet.getRange(top, 1, 1, headers.length).setWrap(true).setVerticalAlignment('bottom');
+    colourHeaders_(sheet, top, headers);
+  });
 }
 
 // Groups our columns into side-by-side runs, skipping Notes and any columns the owner added.

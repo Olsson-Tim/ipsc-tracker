@@ -3,14 +3,12 @@
 var STAGE_HEADERS = [
   'Date', 'Match', 'Division', 'Stage', 'Course', 'Rounds', 'Max points', 'My time', "Winner's time", 'Slower %',
   'My hit factor', "Winner's hit factor", 'Points', 'A', 'C', 'D', 'Misses', 'No-shoots', 'Procedurals', 'A-hit %',
-  'Stage %', 'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Compared with', 'Check', 'Notes', 'Key',
+  'Stage %', 'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Biggest loss', 'Compared with', 'Check', 'Notes', 'Key',
 ];
 var MATCH_HEADERS = [
-  'Date', 'Match', 'Level', 'Division', 'Power factor', 'Place', 'Match %',
+  'Date', 'Match', 'Level', 'Division', 'Power factor', 'Place', 'Match %', 'Max points',
   'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Check', 'Notes', 'Key',
 ];
-// Added after the first version. They can be worked out from the other columns, so older Sheets are filled in.
-var DERIVED_HEADERS = ['Slower %', 'A-hit %'];
 var SPLIT_HEADERS = ['Lost: C/D', 'Lost: penalties', 'Lost: speed'];
 var REMOVED_FLAG = 'No longer counts in the match';
 var TREND_COLUMNS = ['Stage %', 'C/D %', 'Penalties %', 'Speed %'];
@@ -49,11 +47,13 @@ function stageRow(entry) {
   return Object.assign(row, derivedValues_(row));
 }
 
+// Columns that follow from the others, so Sheets made before they existed can be filled in.
 function derivedValues_(row) {
   var shots = shots_(row);
   return {
     'Slower %': row['My time'] > 0 && row["Winner's time"] > 0 ? (row['My time'] / row["Winner's time"] - 1) * 100 : '',
     'A-hit %': shots > 0 ? row.A / shots * 100 : '',
+    'Biggest loss': hasSplit_(row) && row.Lost > 0 ? LOSS_NAMES[biggestLoss_(function (header) { return row[header]; })] : '',
   };
 }
 
@@ -71,6 +71,7 @@ function matchRow(match) {
     'Power factor': match.powerFactor,
     'Place': blank_(match.place),
     'Match %': blank_(match.matchPct),
+    'Max points': sum_(stages, 'Max points'),
     'Key': match.competitorId + ':' + match.matchId,
   };
   ['Lost'].concat(SPLIT_HEADERS).forEach(function (header) {

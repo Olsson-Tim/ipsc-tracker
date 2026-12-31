@@ -14,10 +14,23 @@ function focusTables(allRows) {
   var compare = [['Matches', 'Stages', 'Points lost %', 'C/D %', 'Penalties %', 'Speed %', 'Slower %', 'A-hit %',
     'Misses per 100 shots', 'Stages without penalties %']];
   if (latest.length) compare.push(compareRow_('Latest' + matchCount_(latest.length), latest));
-  if (before.length) compare.push(compareRow_('The ' + before.length + ' before', before));
+  var verdict = [];
+  if (before.length) {
+    compare.push(compareRow_('The ' + before.length + ' before', before));
+    var change = compare[1].map(function (value, i) {
+      if (i === 0) return 'Change';
+      return i === 1 || value === '' || compare[2][i] === '' ? '' : value - compare[2][i];
+    });
+    compare.push(change);
+    verdict = change.map(function (value, i) {
+      if (typeof value !== 'number' || Math.abs(value) < 0.05) return '';
+      var moreIsBetter = compare[0][i] === 'A-hit %' || compare[0][i] === 'Stages without penalties %';
+      return value > 0 === moreIsBetter ? 'better' : 'worse';
+    });
+  }
   if (before.length) compare.push(compareRow_('All ' + matches.length + ' matches', matches));
 
-  return { headline: headline_(latest), compare: compare, stages: expensiveStages_(rows) };
+  return { headline: headline_(latest), compare: compare, verdict: verdict, stages: expensiveStages_(rows) };
 }
 
 function matchCount_(count) {
