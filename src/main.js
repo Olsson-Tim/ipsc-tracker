@@ -63,7 +63,10 @@ function updateMatches_(deps) {
     }
   }
   var allStages = readRows(stages, STAGE_HEADERS);
-  if (allStages.length) writeTrends(deps.spreadsheet, trendRows(allStages));
+  if (allStages.length) {
+    writeTrends(deps.spreadsheet, trendRows(allStages));
+    writeFocus(deps.spreadsheet, focusTables(allStages));
+  }
 
   var remaining = todo.length - imported - failures.length;
   var codes = failures.map(function (f) { return f.code; });

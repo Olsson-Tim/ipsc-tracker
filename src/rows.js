@@ -1,14 +1,16 @@
 // Turns results into rows keyed by column header, and rows into trends.
 
 var STAGE_HEADERS = [
-  'Date', 'Match', 'Division', 'Stage', 'Course', 'Rounds', 'Max points', 'My time', "Winner's time",
-  'My hit factor', "Winner's hit factor", 'Points', 'A', 'C', 'D', 'Misses', 'No-shoots', 'Procedurals',
+  'Date', 'Match', 'Division', 'Stage', 'Course', 'Rounds', 'Max points', 'My time', "Winner's time", 'Slower %',
+  'My hit factor', "Winner's hit factor", 'Points', 'A', 'C', 'D', 'Misses', 'No-shoots', 'Procedurals', 'A-hit %',
   'Stage %', 'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Compared with', 'Check', 'Notes', 'Key',
 ];
 var MATCH_HEADERS = [
   'Date', 'Match', 'Level', 'Division', 'Power factor', 'Place', 'Match %',
   'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Check', 'Notes', 'Key',
 ];
+// Added after the first version. They can be worked out from the other columns, so older Sheets are filled in.
+var DERIVED_HEADERS = ['Slower %', 'A-hit %'];
 var SPLIT_HEADERS = ['Lost: C/D', 'Lost: penalties', 'Lost: speed'];
 var REMOVED_FLAG = 'No longer counts in the match';
 var TREND_COLUMNS = ['Stage %', 'C/D %', 'Penalties %', 'Speed %'];
@@ -16,7 +18,7 @@ var TREND_COLUMNS = ['Stage %', 'C/D %', 'Penalties %', 'Speed %'];
 function stageRow(entry) {
   var me = entry.me;
   var split = splitStage(entry);
-  return {
+  var row = {
     'Date': toDate_(entry.date),
     'Match': entry.matchName,
     'Division': entry.division,
@@ -44,6 +46,19 @@ function stageRow(entry) {
     'Check': split.flag,
     'Key': entry.competitorId + ':' + entry.stageId,
   };
+  return Object.assign(row, derivedValues_(row));
+}
+
+function derivedValues_(row) {
+  var shots = shots_(row);
+  return {
+    'Slower %': row['My time'] > 0 && row["Winner's time"] > 0 ? (row['My time'] / row["Winner's time"] - 1) * 100 : '',
+    'A-hit %': shots > 0 ? row.A / shots * 100 : '',
+  };
+}
+
+function shots_(row) {
+  return Number(row.A) + Number(row.C) + Number(row.D) + Number(row.Misses);
 }
 
 function matchRow(match) {
@@ -82,11 +97,10 @@ function matchCheck_(stages) {
 }
 
 function trendRows(allRows) {
-  var stageRows = allRows.filter(function (r) { return r.Check !== REMOVED_FLAG; });
-  var matches = groupBy_(stageRows, function (r) {
-    // The competitor id separates two entries in the same match.
-    return [Number(r.Date), r.Match, String(r.Key).split(':')[0]].join('|');
-  }).sort(function (x, y) { return x[0].Date - y[0].Date; });
+  var stageRows = countedRows_(allRows);
+  var matches = matchGroups_(stageRows);
+  var divisions = groupBy_(stageRows, function (r) { return r.Division; })
+    .sort(function (x, y) { return y.length - x.length; });
   var courses = ['short', 'medium', 'long'].map(function (course) {
     return stageRows.filter(function (r) { return r.Course === course; });
   }).filter(function (rows) { return rows.length; });
@@ -98,7 +112,22 @@ function trendRows(allRows) {
     byCourse: [['Course', 'Stages'].concat(TREND_COLUMNS)].concat(courses.map(function (rows) {
       return [rows[0].Course, rows.length].concat(trendValues_(rows));
     })),
+    byDivision: [['Division', 'Stages'].concat(TREND_COLUMNS)].concat(divisions.map(function (rows) {
+      return [rows[0].Division, rows.length].concat(trendValues_(rows));
+    })),
   };
+}
+
+function countedRows_(rows) {
+  return rows.filter(function (r) { return r.Check !== REMOVED_FLAG; });
+}
+
+// The stages of each match, oldest match first.
+function matchGroups_(rows) {
+  return groupBy_(rows, function (r) {
+    // The competitor id separates two entries in the same match.
+    return [Number(r.Date), r.Match, String(r.Key).split(':')[0]].join('|');
+  }).sort(function (x, y) { return x[0].Date - y[0].Date; });
 }
 
 // Stage % and each kind of loss, as a share of the points available.
