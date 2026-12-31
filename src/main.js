@@ -105,27 +105,11 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('IPSC')
     .addItem('Update now', 'updateNow')
     .addItem('Settings', 'openSettings')
-    .addItem('Turn on daily update', 'turnOnDailyUpdate')
     .addToUi();
 }
 
 function updateNow() {
   SpreadsheetApp.getUi().alert(updateFromSsi_().message);
-}
-
-function dailyUpdate() {
-  var result = updateFromSsi_();
-  console.log(result.message);
-  var day = new Date(Date.now()).getUTCDay();
-  var passesByItself = result.code === 'UNAVAILABLE' || (result.code === 'KEY_INACTIVE' && (day === 0 || day === 6));
-  // An error makes Google email the owner.
-  if (result.code && !passesByItself) throw new Error(result.message);
-}
-
-function turnOnDailyUpdate() {
-  var on = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'dailyUpdate'; });
-  if (!on) ScriptApp.newTrigger('dailyUpdate').timeBased().everyDays(1).atHour(5).create();
-  SpreadsheetApp.getUi().alert('The daily update is on. It runs early every morning.');
 }
 
 function updateFromSsi_() {

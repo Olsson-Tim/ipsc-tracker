@@ -38,11 +38,11 @@ Losses are shown as % of the points available, so match size does not matter.
 - Hit factor and stage points are recalculated and checked against SSI's; mismatches are flagged.
 
 ## How it runs
-Apps Script inside the Sheet: a menu with "Update now", plus a daily refresh.
+Apps Script inside the Sheet: a menu with "Update now". It never runs on its own (owner's decision, 2026-12-31).
 - API key and login are entered by the owner into the script's private settings, never into cells or code.
   Anyone with edit access to the Sheet could read them, so the Sheet stays private.
 - One request at a time, max 1 per second, backs off on slow/429/5xx replies.
-- Finished matches are stored and not downloaded on every refresh. The first import can resume if it stops.
+- Finished matches are stored and not downloaded at every update. The first import can resume if it stops.
 - Rows are matched by SSI id, so updates never duplicate rows or touch notes.
 - The key works Monday-Friday (UTC) at first. On other days it reports that and changes nothing.
 
