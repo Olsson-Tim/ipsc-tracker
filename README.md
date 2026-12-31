@@ -77,3 +77,7 @@ Never put your key or password in a file in this repository.
 - Please go easy on the API: the script sends one request at a time, at most one per second.
 
 This is a hobby project and is not affiliated with Shoot'n Score It or IPSC.
+
+## License
+
+[MIT](LICENSE)
