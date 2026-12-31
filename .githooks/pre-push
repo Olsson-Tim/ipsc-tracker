@@ -1,0 +1,5 @@
+#!/bin/sh
+# Checks every commit about to be pushed for login details.
+while read -r _ local_id _ _; do
+  case "$local_id" in *[!0]*) node tools/check-secrets.js "$local_id" || exit 1 ;; esac
+done

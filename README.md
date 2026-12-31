@@ -27,3 +27,6 @@ In Apps Script: **Project Settings > Script Properties**, delete `SSI_KEY`, `SSI
 
 ## Tests
 `node --test 'tests/*.test.js'`. API details are in `docs/api-notes.md`.
+
+## Keeping the login out of git
+The key, email and password live only in the Mac's Keychain and the Sheet's script settings. Before every push, `tools/check-secrets.js` searches all commits for them and stops the push if it finds any. In a new copy of this repo, turn it on with `git config core.hooksPath .githooks`.
