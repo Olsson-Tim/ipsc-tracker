@@ -2,7 +2,7 @@
 
 var RECHECK_DAYS = 14; // Scores can be corrected after a match.
 var TIME_LIMIT_MS = 4.5 * 60 * 1000; // Google stops scripts after 6 minutes.
-var STOPPING_CODES = ['KEY_INACTIVE', 'LOGIN_FAILED', 'UNAVAILABLE'];
+var STOPPING_CODES = ['KEY_INACTIVE', 'LOGIN_FAILED', 'GOOGLE_BLOCKED'];
 var SETTINGS_FIELDS = { key: 'SSI_KEY', email: 'SSI_EMAIL', password: 'SSI_PASSWORD' };
 
 // deps: spreadsheet, now() -> ms, lock() -> boolean, unlock(), listMatches() -> summaries, fetchMatch(summary) -> MatchEntry
@@ -11,7 +11,7 @@ function runUpdate(deps) {
   try {
     return updateMatches_(deps);
   } catch (e) {
-    return { message: explain_(e), code: e.code, imported: 0, remaining: 0 };
+    return { message: explain_(e), code: e.code || 'ERROR', imported: 0, remaining: 0 };
   } finally {
     deps.unlock();
   }
@@ -35,37 +35,58 @@ function updateMatches_(deps) {
   });
 
   var imported = 0;
-  var handled = 0;
+  var next = 0;
+  var unavailable = 0; // Matches in a row that SSI did not answer for.
   var failures = [];
   var stoppedBy = null;
-  while (handled < todo.length && !stoppedBy && deps.now() - started < TIME_LIMIT_MS) {
+  while (next < todo.length && !stoppedBy && deps.now() - started < TIME_LIMIT_MS) {
+    var summary = todo[next++];
     try {
-      var match = deps.fetchMatch(todo[handled]);
-      upsertRows(stages, STAGE_HEADERS, match.stages.map(stageRow));
+      var match = deps.fetchMatch(summary);
+      var rows = match.stages.map(stageRow);
+      upsertRows(stages, STAGE_HEADERS, rows);
+      markRemovedStages_(stages, match.competitorId, rows);
       upsertRows(matches, MATCH_HEADERS, [matchRow(match)]); // Last: this row marks the match as complete.
       imported++;
+      unavailable = 0;
     } catch (e) {
       if (STOPPING_CODES.indexOf(e.code) >= 0) {
         stoppedBy = e;
         break;
       }
-      failures.push(todo[handled].name + ' (' + e.message + ')');
+      failures.push({ text: summary.name + ' (' + e.message + ')', code: e.code === 'UNAVAILABLE' ? e.code : 'MATCH_FAILED' });
+      unavailable = e.code === 'UNAVAILABLE' ? unavailable + 1 : 0;
+      if (unavailable === 2) { // One match may be broken at SSI. Two in a row means SSI is down.
+        stoppedBy = e;
+        failures.splice(-2);
+      }
     }
-    handled++;
   }
-  if (imported) writeTrends(deps.spreadsheet, trendRows(readRows(stages, STAGE_HEADERS)));
+  var allStages = readRows(stages, STAGE_HEADERS);
+  if (allStages.length) writeTrends(deps.spreadsheet, trendRows(allStages));
 
-  var remaining = todo.length - handled;
+  var remaining = todo.length - imported - failures.length;
+  var codes = failures.map(function (f) { return f.code; });
   var parts = [imported ? countMatches_(imported) + ' imported or refreshed.' : ''];
-  if (failures.length) parts.push('Could not import: ' + failures.join('; ') + '.');
+  if (failures.length) parts.push('Could not import: ' + failures.map(function (f) { return f.text; }).join('; ') + '.');
   if (stoppedBy) parts.push(explain_(stoppedBy));
   if (remaining) parts.push(countMatches_(remaining) + ' left. Choose Update now again to continue.');
   return {
     message: parts.filter(Boolean).join(' ') || 'Everything is up to date.',
-    code: stoppedBy ? stoppedBy.code : undefined,
+    code: stoppedBy ? stoppedBy.code : codes.indexOf('MATCH_FAILED') >= 0 ? 'MATCH_FAILED' : codes[0],
     imported: imported,
     remaining: remaining,
   };
+}
+
+// A correction can remove a stage from a match. Its row stays, with the owner's notes, but is marked.
+function markRemovedStages_(sheet, competitorId, currentRows) {
+  var current = new Set(currentRows.map(function (row) { return row.Key; }));
+  var removed = readRows(sheet, STAGE_HEADERS).filter(function (row) {
+    return row.Key.indexOf(competitorId + ':') === 0 && !current.has(row.Key) && row.Check !== REMOVED_FLAG;
+  });
+  removed.forEach(function (row) { row.Check = REMOVED_FLAG; });
+  upsertRows(sheet, STAGE_HEADERS, removed);
 }
 
 function countMatches_(count) {
@@ -74,7 +95,8 @@ function countMatches_(count) {
 
 function explain_(error) {
   if (error.code === 'KEY_INACTIVE') {
-    return "The API key is not active right now. Unless Shoot'n Score It has given you full access, it only works Monday to Friday (UTC).";
+    return error.message.replace(/\.$/, '') + ". Until Shoot'n Score It gives you full access, the key only works Monday to Friday (UTC). " +
+      'If today is a weekday, check the key in Settings.';
   }
   return error.message;
 }
@@ -94,8 +116,10 @@ function updateNow() {
 function dailyUpdate() {
   var result = updateFromSsi_();
   console.log(result.message);
-  // An error makes Google email the owner. An inactive key or a busy site sorts itself out.
-  if (result.code === 'LOGIN_FAILED' || result.code === 'NO_SETTINGS') throw new Error(result.message);
+  var day = new Date(Date.now()).getUTCDay();
+  var passesByItself = result.code === 'UNAVAILABLE' || (result.code === 'KEY_INACTIVE' && (day === 0 || day === 6));
+  // An error makes Google email the owner.
+  if (result.code && !passesByItself) throw new Error(result.message);
 }
 
 function turnOnDailyUpdate() {
@@ -125,20 +149,35 @@ function updateFromSsi_() {
     spreadsheet: SpreadsheetApp.getActiveSpreadsheet(),
     now: Date.now,
     lock: function () { return lock.tryLock(0); },
-    unlock: function () { lock.releaseLock(); },
+    unlock: function () {
+      SpreadsheetApp.flush(); // Finish writing before another update may start.
+      lock.releaseLock();
+    },
     listMatches: function () { return listMyMatches(client, new Date().getFullYear()); },
     fetchMatch: function (summary) { return fetchMatch(client, summary); },
   });
 }
 
 function fetchWithGoogle_(url, options) {
-  var response = UrlFetchApp.fetch(url, {
-    method: options.method,
-    contentType: options.contentType,
-    headers: options.headers,
-    payload: options.body,
-    muteHttpExceptions: true, // Error replies say why, for example that the key is not active.
-  });
+  var response;
+  try {
+    response = UrlFetchApp.fetch(url, {
+      method: options.method,
+      contentType: options.contentType,
+      headers: options.headers,
+      payload: options.body,
+      muteHttpExceptions: true, // Error replies say why, for example that the key is not active.
+    });
+  } catch (e) {
+    // Google words these in the owner's language. The original text is not repeated: it can contain request details.
+    if (/permission|authori[sz]|behörighet|auktoriser|too many times|för många gånger|quota/i.test(e.message)) {
+      var blocked = new Error('Google stopped the request: the script is missing a permission or has reached its daily limit. ' +
+        'Reload the Sheet, choose IPSC > Update now and allow everything Google asks for, or try again tomorrow.');
+      blocked.code = 'GOOGLE_BLOCKED';
+      throw blocked;
+    }
+    throw e;
+  }
   return { status: response.getResponseCode(), text: response.getContentText() };
 }
 

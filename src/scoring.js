@@ -6,6 +6,7 @@ var STAGE_POINTS_TOLERANCE = 0.02;
 var SPECIAL_FLAGS = {
   DQ: 'Disqualified: official result only',
   ZEROED: 'Stage zeroed: official result only',
+  NOT_SHOT: 'Not shot: no score recorded',
   PERCENT_PENALTY: 'Special penalty: official result only',
 };
 

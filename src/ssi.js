@@ -9,7 +9,8 @@ var MY_MATCHES_QUERY =
 var MATCH_QUERY =
   'query ($id: String!) { competitor(content_type: 23, id: $id) { ... on IpscCompetitorNode {' +
   ' id get_division_display handgun_div rifle_div shoots_handgun_major shoots_rifle_major is_disqualified div_place div_percent' +
-  ' event { ... on IpscMatchNode { id name starts get_full_level_display } }' +
+  ' event { ... on IpscMatchNode { id name starts get_full_level_display' +
+  ' stages { ... on IpscStageNode { id number name max_points minimum_rounds included } } } }' +
   ' scorecards { ... on IpscScoreCardNode {' +
   ' time points hitfactor ascore cscore dscore miss penalty procedural spec_penalty' +
   ' zeroed incomplete stage_not_fired disqualified div_place div_points combined_points' +
@@ -47,6 +48,7 @@ function listMyMatches(client, thisYear) {
 
 function fetchMatch(client, summary) {
   var mine = client.query(MATCH_QUERY, { id: summary.competitorId }).competitor;
+  if (!mine || !mine.event) throw new Error("Shoot'n Score It has no result for this match");
   var match = {
     competitorId: mine.id,
     matchId: mine.event.id,
@@ -60,11 +62,14 @@ function fetchMatch(client, summary) {
   };
   var best = bestLookup_(client, mine.handgun_div || mine.rifle_div);
 
-  match.stages = mine.scorecards.filter(function (card) {
+  match.stages = mine.scorecards.concat(missingCards_(mine)).filter(function (card) {
     return card.stage.included;
   }).sort(function (a, b) {
     return a.stage.number - b.stage.number;
   }).map(function (card) {
+    var divisionBest = best.division(card);
+    var myHf = number_(card.hitfactor);
+    var wonDivision = card.div_place === 1 || (divisionBest && myHf > 0 && myHf >= divisionBest.hf - HF_TOLERANCE);
     return {
       competitorId: match.competitorId,
       matchId: match.matchId,
@@ -80,7 +85,7 @@ function fetchMatch(client, summary) {
       me: {
         time: number_(card.time),
         points: card.points,
-        hf: number_(card.hitfactor),
+        hf: myHf,
         stagePoints: number_(card.div_points),
         a: card.ascore,
         c: card.cscore,
@@ -89,12 +94,25 @@ function fetchMatch(client, summary) {
         ns: card.penalty, // SSI's name for no-shoots
         proc: card.procedural,
       },
-      divisionBest: best.division(card),
-      overallBest: card.div_place === 1 ? best.overall(card) : null,
+      divisionBest: divisionBest,
+      overallBest: wonDivision ? best.overall(card) : null,
       special: specialResult_(mine, card),
     };
+  }).filter(function (stage) {
+    // A stage nobody in the division has a score on was not part of the match for us.
+    return stage.special !== 'NOT_SHOT' || stage.divisionBest;
   });
   return match;
+}
+
+// SSI has no scorecard for a stage I did not shoot, but it still costs me its points.
+function missingCards_(mine) {
+  var shot = mine.scorecards.map(function (card) { return card.stage.id; });
+  return mine.event.stages.filter(function (stage) {
+    return shot.indexOf(stage.id) < 0;
+  }).map(function (stage) {
+    return { stage: stage, notShot: true, div_points: 0 };
+  });
 }
 
 // Finds the winner's hit factor and time. Some matches hide the stage lists; there the hit factor
@@ -128,6 +146,7 @@ function bestLookup_(client, division) {
 
 function specialResult_(mine, card) {
   if (mine.is_disqualified || card.disqualified) return 'DQ';
+  if (card.notShot) return 'NOT_SHOT';
   if (card.zeroed || card.stage_not_fired || card.incomplete) return 'ZEROED';
   return card.spec_penalty ? 'PERCENT_PENALTY' : '';
 }

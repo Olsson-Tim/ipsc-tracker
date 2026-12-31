@@ -10,6 +10,7 @@ var MATCH_HEADERS = [
   'Lost', 'Lost: C/D', 'Lost: penalties', 'Lost: speed', 'Check', 'Notes', 'Key',
 ];
 var SPLIT_HEADERS = ['Lost: C/D', 'Lost: penalties', 'Lost: speed'];
+var REMOVED_FLAG = 'No longer counts in the match';
 var TREND_COLUMNS = ['Stage %', 'C/D %', 'Penalties %', 'Speed %'];
 
 function stageRow(entry) {
@@ -80,7 +81,8 @@ function matchCheck_(stages) {
   return notes.length ? notes.concat('See Check in the Stages tab.').join(' ') : '';
 }
 
-function trendRows(stageRows) {
+function trendRows(allRows) {
+  var stageRows = allRows.filter(function (r) { return r.Check !== REMOVED_FLAG; });
   var matches = groupBy_(stageRows, function (r) {
     // The competitor id separates two entries in the same match.
     return [Number(r.Date), r.Match, String(r.Key).split(':')[0]].join('|');

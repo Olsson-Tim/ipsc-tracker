@@ -31,6 +31,7 @@ function createClient(deps) {
     try {
       return deps.fetch(SSI_URL, options);
     } catch (e) {
+      if (e.code) throw e; // Our own error, for example a missing Google permission.
       return { status: 0, text: '' }; // Timeout or no connection. Its message could contain request details.
     }
   }
